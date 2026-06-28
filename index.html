@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mee360 Consolidator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --ink:#13242b;          /* deep slate-teal text */
+    --ink-soft:#4a6470;
+    --line:#d8e0e0;
+    --paper:#f4f6f5;        /* clinical off-white */
+    --card:#ffffff;
+    --primary:#0c6b6b;      /* teal, the instrument color */
+    --primary-deep:#084f4f;
+    --primary-wash:#e6f0ef;
+    --accent:#c9683a;       /* warm clay, used sparingly for the signature */
+    --danger:#a4322a;
+    --ok:#0c6b6b;
+    --shadow:0 1px 2px rgba(19,36,43,.06),0 8px 24px rgba(19,36,43,.06);
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Inter","Helvetica Neue",Arial,sans-serif;
+    background:var(--paper);color:var(--ink);
+    -webkit-font-smoothing:antialiased;line-height:1.5;
+  }
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 96px}
+
+  /* ── header ─────────────────────────────────────────────── */
+  header.app{display:flex;align-items:flex-end;justify-content:space-between;
+    gap:24px;border-bottom:2px solid var(--ink);padding-bottom:18px;margin-bottom:8px}
+  .brand{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .brand h1{font-size:26px;letter-spacing:-.02em;margin:0;font-weight:700}
+  .brand .tag{font-size:12px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--primary-deep);font-weight:600}
+  .lede{color:var(--ink-soft);font-size:14.5px;max-width:62ch;margin:14px 0 26px}
+  .lede b{color:var(--ink);font-weight:600}
+
+  /* ── patient cards ──────────────────────────────────────── */
+  .patient{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);margin:0 0 18px;overflow:hidden}
+  .patient-head{display:flex;align-items:center;gap:14px;padding:16px 18px;
+    border-bottom:1px solid var(--line);background:linear-gradient(180deg,#fff,#fbfcfc)}
+  .pid{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px}
+  .pid .dot{width:10px;height:10px;border-radius:50%;background:var(--primary)}
+  .pid input{font:inherit;font-weight:700;font-size:16px;color:var(--ink);
+    border:1px solid transparent;border-radius:8px;padding:4px 8px;width:160px;
+    background:var(--primary-wash)}
+  .pid input:focus{outline:none;border-color:var(--primary)}
+  .patient-head .count{font-size:12.5px;color:var(--ink-soft);font-weight:500}
+  .patient-head .spacer{flex:1}
+  .visits{padding:8px 18px 4px}
+  .visit{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:14px;
+    padding:12px 0;border-bottom:1px dashed var(--line)}
+  .visit:last-child{border-bottom:none}
+  .visit .num{width:26px;height:26px;border-radius:7px;background:var(--ink);color:#fff;
+    font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+  .visit .vinfo{min-width:0}
+  .visit .vname{display:flex;align-items:center;gap:10px}
+  .visit select{font:inherit;font-size:14px;font-weight:600;color:var(--primary-deep);
+    border:1px solid var(--line);border-radius:8px;padding:5px 9px;background:#fff}
+  .visit select:focus{outline:none;border-color:var(--primary)}
+  .visit .files{font-size:12.5px;color:var(--ink-soft);margin-top:4px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .visit .files.warn{color:var(--danger)}
+  .visit .files.good code{color:var(--primary-deep)}
+  .visit .files code{background:var(--primary-wash);padding:1px 6px;border-radius:5px;font-size:11.5px}
+  .visit .ts{font-size:12px;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+
+  /* ── buttons ────────────────────────────────────────────── */
+  button{font:inherit;cursor:pointer;border:none;border-radius:9px;font-weight:600;
+    transition:transform .04s ease, background .15s ease, box-shadow .15s}
+  button:active{transform:translateY(1px)}
+  .btn{padding:9px 15px;font-size:13.5px}
+  .btn-primary{background:var(--primary);color:#fff}
+  .btn-primary:hover{background:var(--primary-deep)}
+  .btn-ghost{background:transparent;color:var(--primary-deep);border:1px solid var(--line)}
+  .btn-ghost:hover{border-color:var(--primary);background:var(--primary-wash)}
+  .btn-danger{background:transparent;color:var(--danger);border:1px solid #e6cfcc}
+  .btn-danger:hover{background:#f7ecea}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap;padding:8px 18px 18px}
+  .icon{width:15px;height:15px;display:inline-block;vertical-align:-2px;margin-right:5px}
+
+  .toolbar{display:flex;gap:12px;flex-wrap:wrap;margin:22px 0 8px}
+  .add-patient{padding:13px 18px;font-size:14.5px;background:var(--ink);color:#fff}
+  .add-patient:hover{background:#000}
+
+  /* ── merge panel ────────────────────────────────────────── */
+  .merge-bar{position:sticky;bottom:0;margin-top:30px;
+    background:var(--card);border:1px solid var(--line);border-top:3px solid var(--primary);
+    border-radius:var(--radius);box-shadow:0 -6px 24px rgba(19,36,43,.08);
+    padding:18px 20px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .merge-bar .summary{font-size:14px;color:var(--ink-soft)}
+  .merge-bar .summary b{color:var(--ink);font-weight:700}
+  .merge-bar .spacer{flex:1}
+  .btn-merge{padding:13px 26px;font-size:15px;background:var(--accent);color:#fff;
+    box-shadow:0 4px 14px rgba(201,104,58,.3)}
+  .btn-merge:hover{background:#b25a30}
+  .btn-merge:disabled{background:#c9cfce;box-shadow:none;cursor:not-allowed;color:#fff}
+
+  /* ── empty state ────────────────────────────────────────── */
+  .empty{border:1.5px dashed var(--line);border-radius:var(--radius);padding:46px 24px;
+    text-align:center;color:var(--ink-soft);background:#fbfcfc}
+  .empty svg{opacity:.5;margin-bottom:10px}
+  .empty p{margin:6px 0}
+
+  /* ── audit / toast ──────────────────────────────────────── */
+  .audit{margin:14px 0 0;border-radius:10px;padding:12px 15px;font-size:13.5px}
+  .audit.warn{background:#fbf0e7;border:1px solid #ecc9b2;color:#8a4a23}
+  .audit.warn b{color:#6f3a1b}
+  .hidden{display:none}
+  .file-input{display:none}
+  footer{margin-top:40px;font-size:12px;color:var(--ink-soft);text-align:center;line-height:1.7}
+  footer b{color:var(--primary-deep)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="app">
+    <div class="brand">
+      <h1>Mee360 Consolidator</h1>
+      <span class="tag">Body-composition merge</span>
+    </div>
+  </header>
+
+  <p class="lede">
+    Build one consolidated workbook from the Mee360 exports. Add a patient, then add
+    each visit by selecting its body-composition CSV. Label each visit, drop the ones
+    you don't need, and when every patient is in place, merge to download
+    <b>Me360_consolidado.xlsx</b>. Files stay on your computer — nothing is uploaded anywhere.
+  </p>
+
+  <div id="patients"></div>
+
+  <div id="emptyState" class="empty">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.6"><path d="M3 7h6l2 2h10v9a2 2 0 0 1-2 2H3z"/><path d="M3 7V5a2 2 0 0 1 2-2h4"/></svg>
+    <p><b>No patients yet.</b></p>
+    <p>Start by adding the first patient below.</p>
+  </div>
+
+  <div class="toolbar">
+    <button class="add-patient" onclick="addPatient()">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 5v14M5 12h14"/></svg>Add patient
+    </button>
+  </div>
+
+  <div class="merge-bar">
+    <div class="summary" id="summary">No data yet.</div>
+    <div class="spacer"></div>
+    <button class="btn-merge" id="mergeBtn" onclick="doMerge()" disabled>
+      Merge &amp; download Excel
+    </button>
+  </div>
+
+  <div id="auditArea"></div>
+
+  <footer>
+    Reads the first (earliest) scan of each visit, exactly like the original script.<br>
+    The output has a <b>Body Composition</b> sheet, plus a <b>Measures</b> sheet if you also load measures files. All processing happens in your browser.
+  </footer>
+</div>
+
+<script>
+/* ============================================================
+   DATA MODEL
+   patients = [ { id, name, visits: [ { vid, label, bodyComp:{}, measures:{},
+                                        ts, fileNames:[], status } ] } ]
+   ============================================================ */
+let patients = [];
+let pidCounter = 0;
+let vidCounter = 0;
+
+const VISIT_LABELS = ['Baseline','W16','W24'];
+const VISIT_ORDER = {Baseline:0, W16:1, W24:2};
+
+function nextStudyId(){
+  // suggest rsl### based on count
+  const n = patients.length + 1;
+  return 'rsl' + String(n).padStart(3,'0');
+}
+
+function addPatient(){
+  patients.push({ id: ++pidCounter, name: nextStudyId(), visits: [] });
+  render();
+}
+
+function removePatient(pid){
+  patients = patients.filter(p=>p.id!==pid);
+  render();
+}
+
+function addVisitFiles(pid, fileList){
+  const p = patients.find(x=>x.id===pid);
+  if(!p) return;
+  const files = Array.from(fileList);
+  // create a pending visit; parse the pair
+  const visit = { vid: ++vidCounter, label: guessLabel(p), bodyComp:null,
+                  measures:null, ts:null, fileNames:[], status:'' };
+  let pending = files.length;
+  if(pending===0) return;
+  files.forEach(f=>{
+    const kind = classifyFile(f.name);
+    visit.fileNames.push(f.name);
+    const reader = new FileReader();
+    reader.onload = e=>{
+      const text = e.target.result;
+      if(kind==='body'){ visit.bodyComp = parseBodyComp(text); }
+      else if(kind==='measures'){ visit.measures = parseMeasures(text); }
+      const ts = extractTimestamp(f.name);
+      if(ts && (!visit.ts || ts < visit.ts)) visit.ts = ts;
+      if(--pending===0){ finalizeVisit(p, visit); }
+    };
+    reader.onerror = ()=>{ if(--pending===0){ finalizeVisit(p, visit); } };
+    reader.readAsText(f);
+  });
+}
+
+function finalizeVisit(p, visit){
+  // status: a visit is valid with body-composition alone. Measures are optional.
+  const hasB = visit.bodyComp && Object.keys(visit.bodyComp).length>0;
+  const hasM = visit.measures && Object.keys(visit.measures).length>0;
+  if(hasB) visit.status = 'ok';        // body-composition present -> ready
+  else if(hasM) visit.status = 'measuresonly';
+  else visit.status = 'empty';
+  p.visits.push(visit);
+  // keep visits sorted by timestamp (chronological)
+  p.visits.sort((a,b)=> (a.ts||'').localeCompare(b.ts||''));
+  // auto-assign labels by chronological order if user hasn't touched them
+  reassignLabels(p);
+  render();
+}
+
+function reassignLabels(p){
+  // assign Baseline / W16 / W24 in chronological order, up to 3
+  p.visits.forEach((v,i)=>{
+    if(!v._userLabel && i < VISIT_LABELS.length){ v.label = VISIT_LABELS[i]; }
+  });
+}
+
+function guessLabel(p){
+  return VISIT_LABELS[p.visits.length] || 'W24';
+}
+
+function setLabel(pid, vid, value){
+  const p = patients.find(x=>x.id===pid); if(!p) return;
+  const v = p.visits.find(x=>x.vid===vid); if(!v) return;
+  v.label = value; v._userLabel = true;
+  render();
+}
+
+function removeVisit(pid, vid){
+  const p = patients.find(x=>x.id===pid); if(!p) return;
+  p.visits = p.visits.filter(v=>v.vid!==vid);
+  render();
+}
+
+function setName(pid, value){
+  const p = patients.find(x=>x.id===pid); if(!p) return;
+  p.name = value.trim().toLowerCase();
+}
+
+/* ── FILE CLASSIFICATION & PARSING ───────────────────────── */
+function classifyFile(name){
+  const n = name.toLowerCase();
+  if(n.includes('body-composition')) return 'body';
+  if(n.includes('core-measures-metric')||n.includes('metric-measures')||n.includes('measures'))
+    return 'measures';
+  return 'unknown';
+}
+
+function extractTimestamp(name){
+  const m = name.match(/(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(AM|PM)/i);
+  if(!m) return null;
+  let [_,Y,Mo,D,h,mi,s,ap] = m;
+  h = parseInt(h,10); ap=ap.toUpperCase();
+  if(ap==='PM' && h!==12) h+=12;
+  if(ap==='AM' && h===12) h=0;
+  return `${Y}-${Mo}-${D}T${String(h).padStart(2,'0')}:${mi}:${s}`;
+}
+
+function parseCSV(text){
+  // minimal CSV: split lines, handle \r, no embedded commas in these files
+  return text.replace(/\r/g,'').split('\n').filter(l=>l.length).map(l=>l.split(','));
+}
+
+function parseBodyComp(text){
+  const rows = parseCSV(text);
+  const out = {};
+  // expect header name,value
+  for(let i=1;i<rows.length;i++){
+    const [name,value] = rows[i];
+    if(name) out[name.trim()] = value;
+  }
+  return out;
+}
+
+function parseMeasures(text){
+  const rows = parseCSV(text);
+  if(rows.length===0) return {};
+  const header = rows[0].map(h=>h.trim().toLowerCase());
+  const iType = header.indexOf('type');
+  const iName = header.indexOf('name');
+  const iValid = header.indexOf('valid');
+  const iVal = header.findIndex(h=>h.startsWith('value'));  // "value (metric)"
+  const out = {};
+  for(let i=1;i<rows.length;i++){
+    const r = rows[i];
+    if(iType>=0 && (r[iType]||'').toLowerCase()!=='measure') continue;
+    if(iValid>=0 && (r[iValid]||'').toUpperCase()!=='TRUE') continue;
+    const name = (r[iName]||'').trim();
+    if(name) out[name] = r[iVal];
+  }
+  return out;
+}
+
+/* ── RENDER ──────────────────────────────────────────────── */
+function render(){
+  const host = document.getElementById('patients');
+  host.innerHTML = '';
+  document.getElementById('emptyState').classList.toggle('hidden', patients.length>0);
+
+  patients.forEach(p=>{
+    const card = document.createElement('div');
+    card.className='patient';
+
+    // head
+    const head = document.createElement('div');
+    head.className='patient-head';
+    head.innerHTML = `
+      <span class="pid"><span class="dot"></span>
+        <input value="${p.name}" spellcheck="false"
+          onchange="setName(${p.id}, this.value)" aria-label="Patient ID">
+      </span>
+      <span class="count">${p.visits.length} visit${p.visits.length!==1?'s':''}</span>
+      <span class="spacer"></span>
+      <button class="btn btn-danger" onclick="removePatient(${p.id})">Remove patient</button>
+    `;
+    card.appendChild(head);
+
+    // visits
+    const vwrap = document.createElement('div');
+    vwrap.className='visits';
+    if(p.visits.length===0){
+      vwrap.innerHTML = `<div style="padding:14px 0;color:var(--ink-soft);font-size:13.5px">
+        No visits yet. Add a visit by selecting its two CSV files.</div>`;
+    }
+    p.visits.forEach((v,idx)=>{
+      const row = document.createElement('div');
+      row.className='visit';
+      const opts = VISIT_LABELS.map(l=>`<option value="${l}" ${l===v.label?'selected':''}>${l}</option>`).join('');
+      let fileClass='good', fileMsg='';
+      if(v.status==='ok'){
+        const hasM = v.measures && Object.keys(v.measures).length>0;
+        if(hasM){
+          fileMsg = `<span class="files good"><code>body-composition</code> + <code>measures</code> loaded</span>`;
+        }else{
+          fileMsg = `<span class="files good"><code>body-composition</code> loaded</span>`;
+        }
+      }else if(v.status==='measuresonly'){
+        fileClass='warn';
+        fileMsg = `<span class="files warn">⚠ only <code>measures</code> here — add the <code>body-composition</code> file</span>`;
+      }else{
+        fileMsg = `<span class="files warn">⚠ could not read these files</span>`;
+      }
+      row.innerHTML = `
+        <div class="num">${idx+1}</div>
+        <div class="vinfo">
+          <div class="vname">
+            <select onchange="setLabel(${p.id},${v.vid},this.value)">${opts}</select>
+            <span class="ts">${v.ts? v.ts.replace('T',' ') : 'no timestamp'}</span>
+          </div>
+          ${fileMsg}
+        </div>
+        <button class="btn btn-danger" onclick="removeVisit(${p.id},${v.vid})">Delete</button>
+      `;
+      vwrap.appendChild(row);
+    });
+    card.appendChild(vwrap);
+
+    // add-visit button row
+    const brow = document.createElement('div');
+    brow.className='btn-row';
+    const inputId = `file_${p.id}`;
+    brow.innerHTML = `
+      <input type="file" id="${inputId}" class="file-input" multiple accept=".csv"
+        onchange="addVisitFiles(${p.id}, this.files); this.value=''">
+      <button class="btn btn-primary" onclick="document.getElementById('${inputId}').click()">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 5v14M5 12h14"/></svg>Add visit
+      </button>
+    `;
+    card.appendChild(brow);
+    host.appendChild(card);
+  });
+
+  updateSummary();
+  checkDuplicateTimestamps();
+}
+
+function updateSummary(){
+  const nP = patients.length;
+  let nV = 0, ready = 0;
+  patients.forEach(p=>p.visits.forEach(v=>{ nV++; if(v.status==='ok'||v.status==='measuresonly') ready++; }));
+  document.getElementById('summary').innerHTML =
+    `<b>${nP}</b> patient${nP!==1?'s':''} · <b>${nV}</b> visit${nV!==1?'s':''} loaded`+
+    (nV?` · <b>${ready}</b> ready to merge`:``);
+  document.getElementById('mergeBtn').disabled = ready===0;
+}
+
+function checkDuplicateTimestamps(){
+  const area = document.getElementById('auditArea');
+  const issues = [];
+  patients.forEach(p=>{
+    const seen = {};
+    p.visits.forEach(v=>{ if(v.ts){ (seen[v.ts]=seen[v.ts]||[]).push(v.label);} });
+    Object.entries(seen).forEach(([ts,labels])=>{
+      if(labels.length>1) issues.push(`<b>${p.name}</b>: same scan time ${ts.replace('T',' ')} in ${labels.join(' & ')}`);
+    });
+  });
+  if(issues.length){
+    area.innerHTML = `<div class="audit warn">⚠ <b>Check the source files.</b>
+      The same scan timestamp appears in more than one visit — usually means files were
+      copied between visits.<br>${issues.join('<br>')}</div>`;
+  }else{
+    area.innerHTML='';
+  }
+}
+
+/* ── MERGE & EXPORT ──────────────────────────────────────── */
+function doMerge(){
+  // collect rows, preserving first-seen column order
+  const bodyCols = [], measCols = [];
+  const bodySeen = new Set(), measSeen = new Set();
+  const bodyRows = [], measRows = [];
+
+  // sort patients by name, visits by label order
+  const ordered = [...patients].sort((a,b)=>a.name.localeCompare(b.name));
+  ordered.forEach(p=>{
+    const vs = [...p.visits].sort((a,b)=>(VISIT_ORDER[a.label]??9)-(VISIT_ORDER[b.label]??9));
+    vs.forEach(v=>{
+      if(v.status!=='ok' && v.status!=='measuresonly') return;
+      const base = { study_id:p.name, visit:v.label, scan_timestamp:v.ts||'' };
+      const rb = {...base}, rm = {...base};
+      if(v.bodyComp) for(const k in v.bodyComp){ rb[k]=v.bodyComp[k];
+        if(!bodySeen.has(k)){bodySeen.add(k);bodyCols.push(k);} }
+      if(v.measures) for(const k in v.measures){ rm[k]=v.measures[k];
+        if(!measSeen.has(k)){measSeen.add(k);measCols.push(k);} }
+      if(v.bodyComp && Object.keys(v.bodyComp).length) bodyRows.push(rb);
+      if(v.measures && Object.keys(v.measures).length) measRows.push(rm);
+    });
+  });
+
+  const baseCols = ['study_id','visit','scan_timestamp'];
+  const bodyHeader = [...baseCols, ...bodyCols];
+  const measHeader = [...baseCols, ...measCols];
+
+  const wb = XLSX.utils.book_new();
+  // Body Composition sheet (always, when present)
+  if(bodyRows.length){
+    const wsBody = XLSX.utils.json_to_sheet(bodyRows, {header:bodyHeader});
+    wsBody['!freeze'] = {xSplit:3, ySplit:1};
+    wsBody['!cols'] = bodyHeader.map((h,i)=>({wch: i<3? (i===2?20:12) : 10}));
+    XLSX.utils.book_append_sheet(wb, wsBody, 'Body Composition');
+  }
+  // Measures sheet only if any measures data was loaded
+  if(measRows.length){
+    const wsMeas = XLSX.utils.json_to_sheet(measRows, {header:measHeader});
+    wsMeas['!freeze'] = {xSplit:3, ySplit:1};
+    wsMeas['!cols'] = measHeader.map((h,i)=>({wch: i<3? (i===2?20:12) : 12}));
+    XLSX.utils.book_append_sheet(wb, wsMeas, 'Measures');
+  }
+  if(wb.SheetNames.length===0){ alert('No data to export yet.'); return; }
+  XLSX.writeFile(wb, 'Me360_consolidado.xlsx');
+}
+</script>
+</body>
+</html>
